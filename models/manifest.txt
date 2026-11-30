@@ -1,6 +1,16 @@
-# Balls to convert, one per line: <drive-file-id> <display name>
-# Blank lines and lines starting with # are ignored.
-# Add ids here and re-run the workflow — nothing binary is committed.
+# Balls to convert: <drive-file-id> <display name>
+# Blank lines and # comments are ignored. Files must be shared "anyone with the link".
 #
-# 1jlxXzbrGaeHOI9Nt32CLtZ-PehDvuYcK  Puma Stellar Nitro Ultimate LaLiga EA Sports 26-27
-# 1v7IOMrotgnVAe3AimSG3CjF3LKER5IQU  Nike Control 26-27
+# --- Euro 2024 Winter, as requested ---
+1F4UJhjgy0Mp_UgERLpoUyBJQBFPVV8uu  Adidas Fussballliebe Euro 2024 Winter
+#
+1LbDUEn4KUneXodaa03D2S46TF8ZQ6kVo  Adidas Fussballliebe Euro 2024 Final
+1pLINFIxL6iZ2k_z98qn9UFMMFWutmNyx  Adidas Tango 12 Euro 2012
+1luveSbkoF4RD_dO1IWNXeAHKpd3Oj2j-  Adidas Azteca 1970
+1Z_cPzCGj_kilSD9kOAWF-m6gKPeX4w5L  Nike Flight EPL Hi-Vis
+1v7IOMrotgnVAe3AimSG3CjF3LKER5IQU  Nike Control 26-27
+1P_ZKEU5HUZ6qS0EREs-xIZSHEIlmR5JO  Puma LaLiga 1 Adrenalina
+1jlxXzbrGaeHOI9Nt32CLtZ-PehDvuYcK  Puma Stellar Nitro Ultimate LaLiga EA Sports 26-27
+1BO8_yfNVwq8KoP4-n8ykTgNvzJPuGQSS  Derbystar Bundesliga
+1ay6pyoAqWMI9Uq1AwiT4cHTZgLNGV2Gq  Uhlsport Attack ADDGLUE Red
+1HvWYno2525IBjfBoSt3wTAo0TyYIUEpJ  Molten 100th Emperor's Cup
