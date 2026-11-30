@@ -1,0 +1,6 @@
+# Balls to convert, one per line: <drive-file-id> <display name>
+# Blank lines and lines starting with # are ignored.
+# Add ids here and re-run the workflow — nothing binary is committed.
+#
+# 1jlxXzbrGaeHOI9Nt32CLtZ-PehDvuYcK  Puma Stellar Nitro Ultimate LaLiga EA Sports 26-27
+# 1v7IOMrotgnVAe3AimSG3CjF3LKER5IQU  Nike Control 26-27

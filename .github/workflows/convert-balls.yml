@@ -1,18 +1,18 @@
-name: Convert ball models
+name: Convert balls from Drive
 
-# Turns every .glb in models/ into DLS 19 ball textures and publishes the pack.
+# Downloads ball models from Google Drive, converts them to DLS 19 textures, and
+# publishes the result as a release.
 #
-# Why this exists: a phone cannot sanely chew through 25 ball models, and cannot
-# hold a 300 MB OBB. GitHub's runner can do the first part in seconds, so the
-# phone only ever downloads a small zip.
-#
-# What this cannot do: cook Unreal assets. UE4/UE5 installers and the official
-# container images require an Epic Games account, so no CI runner on the public
-# plan can produce a .uasset.
+# Nothing binary is ever committed: models are fetched at run time and thrown away
+# with the runner. The repo stays small, and the library can grow without limit.
 
 on:
   workflow_dispatch:
     inputs:
+      folder_id:
+        description: 'Google Drive folder ID (leave empty to use models/manifest.txt)'
+        required: false
+        default: ''
       projection:
         description: 'Unwrap projection'
         required: true
@@ -25,9 +25,10 @@ on:
         default: '1024'
         type: choice
         options: ['512', '1024', '2048']
-  push:
-    paths:
-      - 'models/**.glb'
+      limit:
+        description: 'Convert at most N models (0 = all). Useful for a first test run.'
+        required: true
+        default: '0'
 
 permissions:
   contents: write
@@ -42,38 +43,65 @@ jobs:
         with:
           node-version: '22'
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install gdown
+        run: pip install --quiet gdown
+
       - name: Test the converter
         run: npm test
 
-      - name: Check there is anything to convert
-        id: check
+      - name: Fetch models from Drive
         run: |
-          count=$(find models -name '*.glb' 2>/dev/null | wc -l)
-          echo "count=$count" >> "$GITHUB_OUTPUT"
-          if [ "$count" -eq 0 ]; then
-            echo "No .glb files in models/. Add some and re-run."
+          if [ -n "${{ inputs.folder_id }}" ]; then
+            mkdir -p models
+            gdown --folder --fuzzy "${{ inputs.folder_id }}" -O models
+            # gdown nests into a subfolder named after the Drive folder.
+            find models -mindepth 2 -name '*.glb' -exec mv -t models {} + 2>/dev/null || true
+          else
+            if [ ! -f models/manifest.txt ]; then
+              echo "::error::No folder_id given and models/manifest.txt is missing."
+              exit 1
+            fi
+            node tools/fetch-drive.mjs --manifest models/manifest.txt --out models
           fi
+          echo "---"
+          find models -maxdepth 1 -name '*.glb' | wc -l
+          du -sh models
 
       - name: Convert
-        if: steps.check.outputs.count != '0'
         run: |
-          node tools/batch.mjs models \
+          limit="${{ inputs.limit }}"
+          if [ "$limit" != "0" ]; then
+            mkdir -p sel
+            find models -maxdepth 1 -name '*.glb' | sort | head -n "$limit" | while read -r f; do
+              cp "$f" sel/
+            done
+            src=sel
+          else
+            src=models
+          fi
+          node tools/batch.mjs "$src" \
             -o out \
-            --projection "${{ inputs.projection || 'equirect' }}" \
-            --size "${{ inputs.size || '1024' }}"
+            --projection "${{ inputs.projection }}" \
+            --size "${{ inputs.size }}"
 
       - name: Publish pack as release
-        if: steps.check.outputs.count != '0'
         run: |
           tag="balls-$(date +%Y%m%d-%H%M%S)"
+          count=$(node -e "console.log(require('./out/manifest.json').converted)")
+          failed=$(node -e "console.log(require('./out/manifest.json').failed)")
           gh release create "$tag" out/dls-ball-pack.zip \
             --title "DLS ball pack $tag" \
-            --notes "Converted $(jq -r .converted out/manifest.json) ball(s) with $(jq -r .projection out/manifest.json) at $(jq -r .size out/manifest.json). Download the zip — it contains the textures, a contact sheet and a manifest."
+            --notes "Converted ${count} ball(s), ${failed} failed. Projection ${{ inputs.projection }}, ${{ inputs.size }} px. The zip holds the textures, a contact sheet and a manifest."
         env:
           GH_TOKEN: ${{ github.token }}
 
       - uses: actions/upload-artifact@v4
-        if: steps.check.outputs.count != '0'
+        if: always()
         with:
           name: dls-ball-pack
           path: out/
+          retention-days: 7
