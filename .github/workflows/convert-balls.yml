@@ -1,0 +1,79 @@
+name: Convert ball models
+
+# Turns every .glb in models/ into DLS 19 ball textures and publishes the pack.
+#
+# Why this exists: a phone cannot sanely chew through 25 ball models, and cannot
+# hold a 300 MB OBB. GitHub's runner can do the first part in seconds, so the
+# phone only ever downloads a small zip.
+#
+# What this cannot do: cook Unreal assets. UE4/UE5 installers and the official
+# container images require an Epic Games account, so no CI runner on the public
+# plan can produce a .uasset.
+
+on:
+  workflow_dispatch:
+    inputs:
+      projection:
+        description: 'Unwrap projection'
+        required: true
+        default: equirect
+        type: choice
+        options: [equirect, squareSphere, uvAtlas]
+      size:
+        description: 'Output width in pixels'
+        required: true
+        default: '1024'
+        type: choice
+        options: ['512', '1024', '2048']
+  push:
+    paths:
+      - 'models/**.glb'
+
+permissions:
+  contents: write
+
+jobs:
+  convert:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Test the converter
+        run: npm test
+
+      - name: Check there is anything to convert
+        id: check
+        run: |
+          count=$(find models -name '*.glb' 2>/dev/null | wc -l)
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          if [ "$count" -eq 0 ]; then
+            echo "No .glb files in models/. Add some and re-run."
+          fi
+
+      - name: Convert
+        if: steps.check.outputs.count != '0'
+        run: |
+          node tools/batch.mjs models \
+            -o out \
+            --projection "${{ inputs.projection || 'equirect' }}" \
+            --size "${{ inputs.size || '1024' }}"
+
+      - name: Publish pack as release
+        if: steps.check.outputs.count != '0'
+        run: |
+          tag="balls-$(date +%Y%m%d-%H%M%S)"
+          gh release create "$tag" out/dls-ball-pack.zip \
+            --title "DLS ball pack $tag" \
+            --notes "Converted $(jq -r .converted out/manifest.json) ball(s) with $(jq -r .projection out/manifest.json) at $(jq -r .size out/manifest.json). Download the zip — it contains the textures, a contact sheet and a manifest."
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - uses: actions/upload-artifact@v4
+        if: steps.check.outputs.count != '0'
+        with:
+          name: dls-ball-pack
+          path: out/

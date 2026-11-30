@@ -4,3 +4,7 @@ node_modules/
 /tmp/
 fixtures/*.glb
 google_drive/
+
+# batch output
+/out/
+models/*.glb
