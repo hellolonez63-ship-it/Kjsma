@@ -5,6 +5,6 @@ node_modules/
 fixtures/*.glb
 google_drive/
 
-# batch output
+# batch output and downloaded models
 /out/
 models/*.glb

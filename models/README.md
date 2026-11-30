@@ -1,14 +1,28 @@
 # models/
 
-Drop `.glb` ball models here. The **Convert ball models** workflow picks them up on push,
-converts each one to a DLS 19 ball texture, and publishes `dls-ball-pack.zip` as a release.
+**No `.glb` files are committed here.** Your Drive library is 1000+ files and several GB;
+committing that would bloat git history permanently and blow the workspace limit. The
+workflow downloads what it needs at run time instead.
 
-You can also run it by hand: **Actions → Convert ball models → Run workflow**, and pick the
-projection and output size.
+## How to convert
 
-These are DLS 19 *textures*, not meshes. DLS renders its own ball geometry, so mods replace
-the painted ball art, not the model. See `../docs/why-no-uasset.md` for what would be needed
-to replace an actual mesh.
+**Actions → Convert balls from Drive → Run workflow.**
 
-Large binaries: keep this folder to models you actually want converted. Anything committed
-here is in the repo history forever, so prefer uploading a handful at a time.
+| Input | Meaning |
+|---|---|
+| `folder_id` | A Drive folder ID. Leave empty to use `manifest.txt`. |
+| `projection` | `equirect` (2:1, best texel use), `squareSphere`, or `uvAtlas` |
+| `size` | Output width: 512 / 1024 / 2048 |
+| `limit` | Convert only the first N models. Use `5` for a quick trial. |
+
+The job downloads the models, converts them, and publishes `dls-ball-pack.zip` as a
+release. The zip contains the textures, a contact sheet, and a manifest.
+
+## manifest.txt
+
+For precise control, list `<drive-file-id> <name>` one per line in `manifest.txt`.
+Files must be shared as **anyone with the link**, or `gdown` gets an HTML login page
+instead of the file — the fetch step checks the `glTF` magic and fails loudly if so.
+
+Nothing binary is committed, and `models/*.glb` is gitignored so a local fetch can't
+sneak into a commit.
