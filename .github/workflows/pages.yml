@@ -1,8 +1,11 @@
 name: Deploy to GitHub Pages
 
+# Optional: only needed if you prefer Actions-based deploys.
+# The app is fully static with no build step, so the simpler route is
+# Settings > Pages > "Deploy from a branch" > main > / (root).
+# This workflow is manual on purpose: it fails until Pages is enabled in
+# repository settings, and we don't want that red-X on every push.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -28,7 +31,6 @@ jobs:
 
       - uses: actions/configure-pages@v5
         with:
-          # Creates the Pages site if the repo does not have one yet.
           enablement: true
 
       - name: Stage only the web app
