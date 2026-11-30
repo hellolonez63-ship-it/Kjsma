@@ -7,8 +7,24 @@ Everything runs locally in the browser. No uploads, no build step, no `npm insta
 
 ```bash
 npm run dev     # http://localhost:5173
-npm test        # 23 checks, no dependencies
+npm test        # 30 checks, no dependencies
 ```
+
+## Getting it on the web
+
+The app is fully static (no build step, no server logic), so it can be published as-is.
+
+1. Repo **Settings → Pages**
+2. **Source:** *Deploy from a branch*
+3. **Branch:** `main`, folder `/ (root)` → **Save**
+
+A minute later it is live at `https://<user>.github.io/Kjsma/`.
+
+Nothing needs compiling, so this works immediately. The included
+`.github/workflows/pages.yml` is an alternative for Actions-based deploys; it's manual-only
+because it fails until Pages is enabled in settings.
+
+To use it locally instead, `npm run dev` serves the same files on port 5173.
 
 ## The important caveat, stated up front
 
