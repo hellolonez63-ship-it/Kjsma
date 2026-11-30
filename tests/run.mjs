@@ -291,5 +291,6 @@ await test('refuses to pad when the texture is bigger than the slot', () => {
 
 // Run the mesh probe suite from the same entry point.
 await import('./probe.mjs');
+await import('./stream.mjs');
 
 console.log(`\n${passed} core checks passed${process.exitCode ? ' (with failures)' : ''}\n`);
