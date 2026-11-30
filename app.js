@@ -6,6 +6,10 @@ import {
   patchInPlace, diffRanges, buildBallPack, padPNGToLength,
 } from './lib/dls.js';
 import { probeMesh } from './lib/probe.js';
+import {
+  scanTexturesInFile, guessBallTextures as guessBallTexturesStreaming,
+  patchToBlob, verifyPatch, probeFile, readAt, PNG_SIGNATURE,
+} from './lib/stream.js';
 import { store, storageEstimate, formatBytes } from './lib/store.js';
 import { BallViewer } from './app/viewer.js';
 
@@ -192,6 +196,13 @@ async function handleModelFile(file) {
   el.convert.disabled = true;
 
   try {
+    // A ball GLB is normally ~12 MB, but check the header before committing: a
+    // 4.26 GB file would otherwise be copied whole and could kill a phone tab.
+    const MAX_GLB = 256 * 1024 * 1024;
+    if (file.size > MAX_GLB) {
+      throw new Error(`That model is ${formatBytes(file.size)}. Anything over ${formatBytes(MAX_GLB)} `
+        + 'is too large to load on a phone — decimate it in Blender first.');
+    }
     const buffer = await file.arrayBuffer();
     const model = await loadModel(buffer);
 
@@ -367,12 +378,13 @@ el.obbInput.addEventListener('change', async () => {
     el.obbInfo.hidden = false;
     el.obbInfo.innerHTML = '<div class="kv"><span>Reading…</span><b></b></div>';
 
-    const buffer = await file.arrayBuffer();
-    const bytes = new Uint8Array(buffer);
-    const head = bytes.subarray(0, 4);
-    const info = detectContainer(head);
+    // On Android a 300 MB arrayBuffer often kills the tab, so keep the File and read
+    // it in chunks instead. Only the 4-byte header is materialised here.
+    const bytes = await readAt(file, 0, 4);
+    const info = detectContainer(bytes);
 
-    state.obb = bytes;
+    state.obbFile = file;
+    state.obb = null;            // deliberately not buffered
     state.obbName = file.name;
     state.assets = [];
     state.selected = null;
@@ -380,7 +392,7 @@ el.obbInput.addEventListener('change', async () => {
     const isKpx = info.format === 'kpx';
     el.obbInfo.innerHTML = [
       ['File', file.name],
-      ['Size', formatBytes(bytes.length)],
+      ['Size', formatBytes(file.size)],
       ['Container', info.format.toUpperCase()],
       ['Detected', info.game || 'unknown'],
       ['Magic', Array.from(head).map((b) => b.toString(16).padStart(2, '0')).join(' ')],
@@ -396,27 +408,28 @@ el.obbInput.addEventListener('change', async () => {
     }
 
     // Remember it so a reload does not force a re-pick (IndexedDB, not uploaded).
-    store.putBlob('obb', bytes).catch(() => {});
-    store.putMeta('obbMeta', { name: file.name, size: bytes.length, container: info.format }).catch(() => {});
+    // Not cached to IndexedDB: too large to re-read safely on a phone.
+    store.putMeta('obbMeta', { name: file.name, size: file.size, container: info.format }).catch(() => {});
     refreshProbeUsing();
   } catch (err) {
     toast(`Could not read the OBB: ${err.message}`, true);
   }
 });
 
-el.scanObb.addEventListener('click', () => {
-  if (!state.obb) return;
-  el.scanSummary.textContent = 'Scanning for image signatures…';
+el.scanObb.addEventListener('click', async () => {
+  const file = state.obbFile;
+  if (!file) return;
+  el.scanSummary.textContent = 'Scanning for textures (streaming, not loading the whole file)…';
   el.assetList.innerHTML = '';
 
-  setTimeout(() => {
+  try {
     const t0 = performance.now();
-    const assets = scanAssets(state.obb);
-    const balls = guessBallTextures(assets);
+    const all = await scanTexturesInFile(file);
+    const balls = guessBallTexturesStreaming(all);
     state.assets = balls;
-
     const ms = Math.round(performance.now() - t0);
-    el.scanSummary.textContent = `${assets.length} image assets found · ${balls.length} look like ball textures · ${ms} ms`;
+
+    el.scanSummary.textContent = `${all.length} image assets found · ${balls.length} look like ball textures · ${ms} ms`;
 
     if (!balls.length) {
       el.assetList.innerHTML = '<div class="hint">No square or 2:1 textures found. '
@@ -435,10 +448,12 @@ el.scanObb.addEventListener('click', () => {
       btn.addEventListener('click', () => selectAsset(asset, btn));
       el.assetList.appendChild(btn);
     }
-  }, 30);
+  } catch (err) {
+    el.scanSummary.textContent = `Scan failed: ${err.message}`;
+  }
 });
 
-function selectAsset(asset, btn) {
+async function selectAsset(asset, btn) {
   state.selected = asset;
   el.assetList.querySelectorAll('.asset').forEach((a) => a.classList.toggle('sel', a === btn));
   el.slotMeta.textContent = `offset 0x${asset.offset.toString(16)} · ${asset.size} bytes · slot size is fixed`;
@@ -450,7 +465,7 @@ function selectAsset(asset, btn) {
   const ctx = el.slotCanvas.getContext('2d');
   if (asset.type === 'png' && asset.size > 0) {
     try {
-      const bytes = state.obb.subarray(asset.offset, asset.offset + asset.size);
+      const bytes = await readAt(state.obbFile, asset.offset, asset.size);
       const img = decodePNG(bytes);
       putCanvas(el.slotCanvas, img);
       return;
@@ -475,14 +490,16 @@ function renderProbe(r, label) {
   el.probeOut.innerHTML = `
     <div class="verdict ${cls}">${r.verdict.text}</div>
     ${rows.map(([k, v]) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`).join('')}
-    ${r.magics.length
-      ? `<div class="hint">Model magics found: ${r.magics.map((m) => `${m.label} &times;${m.count}`).join(', ')}</div>`
-      : '<div class="hint">No known model or container magic found.</div>'}
+    ${r.magics
+      ? (r.magics.length
+        ? `<div class="hint">Model magics found: ${r.magics.map((m) => `${m.label} &times;${m.count}`).join(', ')}</div>`
+        : '<div class="hint">No known model or container magic found.</div>')
+      : ''}
     ${r.meshes.length ? '<h3 style="margin-top:.9rem">Meshes</h3>' : ''}
     ${r.meshes.slice(0, 20).map((m) => `
       <div class="kv">
         <span>@0x${m.offset.toString(16)}</span>
-        <b>${m.vertexCount} verts &middot; ${m.triangles} tris${m.vertexBuffer ? ` &middot; stride ${m.vertexBuffer.stride}` : ' &middot; no vertex match'}</b>
+        <b>${m.vertexCount} verts &middot; ${m.triangles} tris${(m.vertexBuffer?.stride ?? m.stride) ? ` &middot; stride ${m.vertexBuffer?.stride ?? m.stride}` : ' &middot; no vertex match'}</b>
       </div>`).join('')}
   `;
 }
@@ -491,52 +508,50 @@ el.probeBrowse.addEventListener('click', () => el.probeInput.click());
 
 // If an OBB is already loaded in the OBB tool, offer to probe that first.
 function refreshProbeUsing() {
-  if (state.obb) {
-    el.probeUsing.innerHTML = `An OBB is already loaded (<b>${state.obbName}</b>, ${formatBytes(state.obb.length)}).
+  if (state.obbFile) {
+    el.probeUsing.innerHTML = `An OBB is already loaded (<b>${state.obbName}</b>, ${formatBytes(state.obbFile.size)}).
       <button class="link" id="probeLoaded">Probe that file</button>`;
     const btn = document.getElementById('probeLoaded');
-    if (btn) btn.addEventListener('click', () => runProbe(state.obb, state.obbName));
+    if (btn) btn.addEventListener('click', () => runProbe(state.obbFile, state.obbName));
   } else {
     el.probeUsing.textContent = '';
   }
 }
 
-function runProbe(bytes, label) {
-  el.probeOut.innerHTML = '<p class="hint">Scanning for index buffers, vertex arrays and model magics…</p>';
-  // Let the browser paint before the blocking scan.
-  setTimeout(() => {
-    try {
-      renderProbe(probeMesh(bytes), label);
-    } catch (err) {
-      el.probeOut.innerHTML = `<div class="verdict bad">Probe failed: ${err.message}</div>`;
-    }
-  }, 40);
+async function runProbe(source, label) {
+  el.probeOut.innerHTML = '<p class="hint">Scanning for index buffers and vertex arrays…</p>';
+  await new Promise((r) => setTimeout(r, 40)); // let the browser paint first
+  try {
+    // Files are streamed in chunks; an already-decoded Uint8Array uses the in-memory path.
+    const result = source instanceof Blob ? await probeFile(source) : probeMesh(source);
+    renderProbe(result, label);
+  } catch (err) {
+    el.probeOut.innerHTML = `<div class="verdict bad">Probe failed: ${err.message}</div>`;
+  }
 }
 
 el.probeInput.addEventListener('change', async () => {
   const file = el.probeInput.files?.[0];
   if (!file) return;
-  el.probeOut.innerHTML = `<p class="hint">Reading ${file.name} (${formatBytes(file.size)})…</p>`;
   try {
-    const buffer = await file.arrayBuffer();
-    runProbe(new Uint8Array(buffer), file.name);
+    await runProbe(file, file.name);
   } catch (err) {
     el.probeOut.innerHTML = `<div class="verdict bad">Could not read the file: ${err.message}</div>`;
   }
 });
 
-el.patchObb.addEventListener('click', () => {
-  if (!state.obb) { toast('Load an OBB first.', true); return; }
+el.patchObb.addEventListener('click', async () => {
+  const file = state.obbFile;
+  if (!file) { toast('Load an OBB first.', true); return; }
   if (!state.selected) { toast('Pick a texture slot from the list first.', true); return; }
   if (!state.result) { toast('Convert a GLB first so there is a texture to write.', true); return; }
 
   const asset = state.selected;
   const slotSize = asset.size;
-  let png = encodePNG(state.result.data, state.result.width, state.result.height);
-
   const log = (msg) => { el.patchLog.textContent += `${msg}\n`; };
   el.patchLog.textContent = '';
 
+  let png = encodePNG(state.result.data, state.result.width, state.result.height);
   log(`Baked texture: ${state.result.width}×${state.result.height}, ${png.length} bytes`);
   log(`Target slot:   0x${asset.offset.toString(16)}, ${slotSize} bytes`);
 
@@ -555,21 +570,21 @@ el.patchObb.addEventListener('click', () => {
   }
 
   try {
-    const original = state.obb.slice(asset.offset, asset.offset + slotSize);
-    const { bytes } = patchInPlace(state.obb, asset.offset, slotSize, png, { mutate: true });
-    const ranges = diffRanges(original, bytes.subarray(asset.offset, asset.offset + slotSize));
-    log(`Wrote ${ranges.reduce((s, r) => s + r.length, 0)} changed bytes across ${ranges.length} range(s).`);
+    // Build the result from slices so a 300 MB OBB never sits in memory.
+    const patched = patchToBlob(file, asset.offset, slotSize, png);
+    const check = await verifyPatch(file, patched, asset.offset, slotSize);
+    log(`Wrote ${check.changed} bytes, total size ${check.sameTotalSize ? 'unchanged' : 'CHANGED (bad)'}.`);
     log('Every other byte in the OBB is untouched.');
+    if (!check.sameTotalSize) throw new Error('Total size changed — refusing to save.');
 
-    const blob = new Blob([bytes], { type: 'application/octet-stream' });
-    const url = URL.createObjectURL(blob);
+    const url = URL.createObjectURL(patched);
     const a = document.createElement('a');
     a.href = url;
     a.download = state.obbName.replace(/\.obb$/i, '') + '-kjsma.obb';
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 8000);
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
 
     toast('Patched OBB downloaded. Keep a backup of the original.');
     log('Saved. Copy it over the original OBB path on your phone.');
