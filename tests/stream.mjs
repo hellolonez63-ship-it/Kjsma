@@ -23,9 +23,22 @@ console.log('\nstreaming');
 
 await test('finds PNGs across chunk boundaries without loading the file', async () => {
   // Three PNGs spaced so that at least one straddles a small chunk boundary.
-  const pngs = [1, 2, 3].map((n) => encodePNG(
-    new Uint8ClampedArray(32 * 32 * 4).fill(n * 20), 32, 32,
-  ));
+  // Textured, not solid: a solid fill now compresses below the 256-byte
+  // spacer-image guard, which is exactly what that guard is for.
+  // Per-pixel pseudo-random noise: incompressible, so each PNG is a realistic few KB.
+  // A solid or smoothly varying fill compresses to ~150 bytes and would not exercise
+  // the chunked scan the way real ball art does.
+  const tex = (seed) => {
+    const px = new Uint8ClampedArray(32 * 32 * 4);
+    let s = seed * 7919 + 13;
+    for (let i = 0; i < 32 * 32 * 4; i++) {
+      s = (s * 1103515245 + 12345) & 0x7fffffff;
+      px[i] = (s >> 13) & 0xff;
+    }
+    for (let i = 0; i < 32 * 32; i++) px[i * 4 + 3] = 255;
+    return encodePNG(px, 32, 32);
+  };
+  const pngs = [1, 2, 3].map(tex);
   const gap = 5000;
   const total = 1000 + pngs.reduce((s, p) => s + p.length + gap, 0);
   const buf = new Uint8Array(total);
@@ -53,7 +66,14 @@ await test('finds PNGs across chunk boundaries without loading the file', async 
 });
 
 await test('reported PNG sizes are exact', async () => {
-  const png = encodePNG(new Uint8ClampedArray(16 * 16 * 4).fill(77), 16, 16);
+  const px = new Uint8ClampedArray(16 * 16 * 4);
+  let sd = 12345;
+  for (let i = 0; i < 16 * 16 * 4; i++) {
+    sd = (sd * 1103515245 + 12345) & 0x7fffffff;
+    px[i] = (sd >> 13) & 0xff;
+  }
+  for (let i = 0; i < 16 * 16; i++) px[i * 4 + 3] = 255;
+  const png = encodePNG(px, 16, 16);
   const buf = new Uint8Array(256 + png.length + 256);
   buf.set(png, 256);
   const blob = new Blob([buf]);
@@ -131,7 +151,14 @@ await test('streaming probe finds a planted closed mesh across chunks', async ()
 });
 
 await test('streaming probe reports none on texture-only data', async () => {
-  const png = encodePNG(new Uint8ClampedArray(64 * 64 * 4).fill(140), 64, 64);
+  const px2 = new Uint8ClampedArray(64 * 64 * 4);
+  for (let i = 0; i < 64 * 64; i++) {
+    px2[i * 4] = (i * 3) & 0xff;
+    px2[i * 4 + 1] = (i * 7) & 0xff;
+    px2[i * 4 + 2] = (i * 13) & 0xff;
+    px2[i * 4 + 3] = 255;
+  }
+  const png = encodePNG(px2, 64, 64);
   const noise = new Uint8Array(200_000);
   let seed = 3;
   for (let i = 0; i < noise.length; i++) {
