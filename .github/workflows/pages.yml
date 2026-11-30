@@ -27,6 +27,9 @@ jobs:
         run: node tests/run.mjs
 
       - uses: actions/configure-pages@v5
+        with:
+          # Creates the Pages site if the repo does not have one yet.
+          enablement: true
 
       - name: Stage only the web app
         run: |
