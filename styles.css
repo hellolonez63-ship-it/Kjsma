@@ -302,3 +302,16 @@ footer {
 .probe-list { margin: .5rem 0 0; padding-left: 1.1rem; font-size: .85rem; color: var(--muted); }
 .probe-list li { margin: .35rem 0; }
 .probe-result h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .07em; color: #b9c8da; }
+
+/* Draw attention to the dropzone when Convert is pressed with no model loaded. */
+@keyframes kjsma-nudge {
+  0%, 100% { transform: translateX(0); }
+  20%      { transform: translateX(-6px); }
+  40%      { transform: translateX(6px); }
+  60%      { transform: translateX(-4px); }
+  80%      { transform: translateX(4px); }
+}
+.dropzone.nudge {
+  animation: kjsma-nudge 0.45s ease-in-out;
+  border-color: var(--accent, #6ea8fe);
+}
