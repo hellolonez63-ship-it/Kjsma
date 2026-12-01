@@ -76,9 +76,11 @@ function download(bytes, name) {
 }
 
 function putCanvas(canvas, image) {
+  if (!image?.width || !image?.height || !image.data) return;
   canvas.width = image.width;
   canvas.height = image.height;
   const ctx = canvas.getContext('2d');
+  if (!ctx) return;
   const id = new ImageData(new Uint8ClampedArray(image.data), image.width, image.height);
   ctx.putImageData(id, 0, 0);
 }
@@ -180,8 +182,7 @@ el.clearFile.addEventListener('click', (e) => {
   el.dzLoaded.hidden = true;
   el.dzInner.hidden = false;
   el.modelCard.hidden = true;
-  el.convert.disabled = true;
-  el.convertHint.textContent = 'Load a GLB first.';
+  refreshConvertButton();
   el.downloadPng.disabled = true;
   el.downloadPack.disabled = true;
   el.texBadge.textContent = '—';
@@ -254,8 +255,7 @@ async function handleModelFile(file) {
     }
 
     el.modelCard.hidden = false;
-    el.convert.disabled = false;
-    el.convertHint.textContent = 'Ready.';
+    refreshConvertButton();
     runConvert();
   } catch (err) {
     el.convertHint.textContent = 'Could not read that file.';
@@ -269,6 +269,35 @@ function runConvert() {
   clearTimeout(convertTimer);
   convertTimer = setTimeout(doConvert, 60);
 }
+
+/**
+ * The Convert button used to be decorative: it was `disabled` in the markup and
+ * nothing re-enabled it except a successful file load, and it had no click
+ * listener at all. So before a file was dropped, every control looked dead.
+ * Keep it enabled, and tell the user what is actually missing.
+ */
+function refreshConvertButton() {
+  const hasModel = Boolean(state.model);
+  el.convert.disabled = !hasModel;
+  if (!hasModel) {
+    el.convertHint.textContent = 'Load a GLB first.';
+  } else if (!state.result) {
+    el.convertHint.textContent = 'Ready.';
+  }
+}
+
+el.convert.addEventListener('click', () => {
+  if (!state.model) {
+    toast('Load a GLB first — drop one on the box above.', true);
+    // Nudge the user at the thing that actually needs doing.
+    el.dropzone.classList.add('nudge');
+    setTimeout(() => el.dropzone.classList.remove('nudge'), 900);
+    return;
+  }
+  runConvert();
+});
+
+refreshConvertButton();
 
 function doConvert() {
   if (!state.model) return;
@@ -301,7 +330,12 @@ function doConvert() {
 
     state.result = result;
     putCanvas(el.texCanvas, result);
-    viewer.setTexture(result);
+    try {
+      viewer.setTexture(result);
+    } catch (err) {
+      // Losing the 3D preview is not worth losing the exported texture over.
+      console.warn('preview update failed:', err.message);
+    }
     el.texBadge.textContent = `${result.width} × ${result.height}`;
     el.texBadge.className = 'badge ok';
     el.previewBadge.textContent = 'live';
@@ -315,6 +349,9 @@ function doConvert() {
     el.convertHint.textContent = `Baked in ${ms} ms · ${coverage}% surface coverage`
       + (coverage < 95 ? ' — some angles may be blank, try a different projection' : '');
   } catch (err) {
+    el.convertHint.textContent = `Bake failed: ${err.message}`;
+    el.previewBadge.textContent = 'error';
+    el.previewBadge.className = 'badge bad';
     toast(`Bake failed: ${err.message}`, true);
   }
 }

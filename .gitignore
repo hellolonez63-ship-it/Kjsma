@@ -8,3 +8,6 @@ google_drive/
 # batch output and downloaded models
 /out/
 models/*.glb
+
+# 2 MB test ball, fetched on demand to keep the repo small
+fixtures/ui-ball.glb
